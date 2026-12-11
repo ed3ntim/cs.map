@@ -1,0 +1,47 @@
+# Secrets
+.env
+.env.*
+*.key
+*.pem
+secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Build output (release zip is built locally / attached to releases)
+dist/
+build/
+*.zip
+
+# Blender
+*.blend
+*.blend1
+*.blend@
+blender_manifest.toml.bak
+
+# Map exports and caches: Valve game assets, never commit
+user_maps/
+exports/
+_raw/
+_cache/
+
+# Source2Viewer download
+_tools/
+
+# Publish worktree (tools/publish.py)
+.publish/
+
+# Promo renders (contain Valve assets)
+promo/out/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+tools/spike/dds/

@@ -1,0 +1,18 @@
+schema_version = "1.0.0"
+
+id = "cs_map"
+version = "1.1.0"
+name = "cs.map"
+tagline = "Import CS2 maps from your own game install"
+maintainer = "ed3n <contact@ed3n.gallery>"
+type = "add-on"
+
+blender_version_min = "5.2.0"
+
+license = ["SPDX:PolyForm-Noncommercial-1.0.0"]
+copyright = ["2026 ed3n"]
+
+tags = ["Import-Export", "Scene"]
+
+[permissions]
+files = "Read maps from the CS2 install, write a texture cache"
