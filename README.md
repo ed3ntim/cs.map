@@ -2,8 +2,10 @@
 
 Blender add-on that imports Counter-Strike 2 maps straight from your own
 CS2 installation: world geometry, props, materials, lighting, sky and
-fog, the whole map or just a part of it. No other tools needed, no game
-files included.
+fog, moving props, rain and the map's sounds, the whole map or just a
+part of it. No other tools needed, no game files included.
+
+Page with the promo video: https://ed3n.gallery/apps/cs-map
 
 Status: 1.1.0. Tested with Blender 5.2 on all
 official maps of the current CS2 version.
@@ -45,12 +47,18 @@ official maps of the current CS2 version.
   1 dry) dries them.
 - Exposure and tone mapping from the map's post processing settings,
   distance fog as a compositor step.
+- Animations: props that move in the game keep their idle animation
+  (ceiling fans, flags, cloth), foliage sways in the wind, all driven by
+  the scene time.
+- Sounds (*Extras: Sounds*): the map's ambient sounds as speakers at the
+  places the game plays them, with their volume and range, ready for
+  Blender's audio mixdown.
 - *Fast Viewport*: a switch for moving around smoothly in large maps.
+  Viewports show a light copy with baked light, without shadows,
+  reflections, fog and rain. Renders always use the full map.
 - *Time of Day* (experimental, not like the game): turn the imported map
   to another hour from 0 to 24 (12 = as imported). Sun, sky, lightmaps,
   fog and painted backdrops follow; can be keyframed for a time lapse.
-  Viewports show a light copy with baked light, without reflections, fog
-  and rain. Renders always use the full map.
 - Region import: drag rectangles on the radar or pick callouts such as
   "BombsiteA" and import only that part of the map, cut exactly at the
   box edges.
@@ -84,12 +92,15 @@ narrows it to one source (shown when Workshop maps are subscribed).
 - *Lighting* replaces the scene world and sets view transform and
   exposure; choose *Relit* or *Baked* below it. *Fog* adds the map's
   distance fog in the compositor (visible in the final render).
-- *Texture Quality* sets the resolution of textures and lightmaps: full, 1/2, 1/4
+- *Textures* sets the resolution of textures and lightmaps: full, 1/2, 1/4
   or 1/8. Each step needs a bit more than half the texture memory of the one before. The
   geometry stays the same, the game ships no coarser one.
 - *Compress Textures* (off by default) saves graphics memory, for example
   4.0 instead of 6.9 GB on Inferno at full quality. Try it when Blender
   closes while rendering. The first import of a map takes longer.
+- *Weather*: *Original* keeps the map's own rain (Train, Ancient Night),
+  *Off* leaves it out, *Rain* lets it rain on any map.
+- *Sounds* adds the map's ambient sounds as speakers.
 - *Collision* / *Nav Mesh* add wireframe helper objects that do not
   render. *3D Sky* adds the 3D skybox where the map has one; the viewport
   clip distance is raised so it is visible, set your camera's clip end
@@ -104,6 +115,9 @@ narrows it to one source (shown when Workshop maps are subscribed).
   again). With *Region Only* the
   import keeps props touching a box and the world geometry inside the
   boxes, plus the lights that reach them.
+
+After an import the panel shows *Fast Viewport* and the *Time of Day*
+switch with its hour slider.
 
 Texture size limit, units and cache folder are in the add-on
 preferences, where the cache can also be cleared.
