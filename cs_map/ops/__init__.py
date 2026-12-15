@@ -251,6 +251,10 @@ class CSMAP_OT_region_box(bpy.types.Operator):
 def _callout_items(self, context):
     from ..importer import region as picker
     map_id = _map_id(context, getattr(self, "map_id", ""))
+    if map_id and map_id not in picker._callouts:     # called from a script, without invoke
+        g = utils.open_game()
+        if g is not None and g.map_vpk(map_id) is not None:
+            picker.callouts(g, map_id)
     names = sorted(picker._callouts.get(map_id, {}))
     _callout_items.cache = [(n, n, "") for n in names] or [("", "(none)", "")]
     return _callout_items.cache

@@ -136,7 +136,8 @@ class MapImporter:
         self.texture_size = utils.scaled_size(utils.texture_size(), quality) if texture_size is None else texture_size
         self.missing_textures = []
         self.meshes = []
-        self.animated = {}              # (model, sequence) -> [(object, draw call indices)]
+        self.animated = {}              # (model, sequence, loop) -> [(object, draw call indices)]
+        self.followers = []             # objects on a parent attachment
         self.groups = []
         self.nav = nav
         self.lighting = lighting
@@ -217,6 +218,8 @@ class MapImporter:
             obj["cs_map_skin"] = placement.skin
         for key, value in placement.props.items():
             obj[key] = value
+        if "cs_map_parent" in placement.props:
+            self.followers.append(obj)
         col.objects.link(obj)
         self.stats.objects += 1
         return obj
@@ -276,20 +279,33 @@ class MapImporter:
                     me = built[key] = self._mesh(name, parts, tints)
                 obj = self._object(name, me, p, col)
                 if p.animation and len(me.polygons):
-                    self.animated.setdefault((path, p.animation), []).append((obj, list(indices)))
+                    self.animated.setdefault((path, p.animation, p.loop), []).append((obj, list(indices)))
                 if p.skin:
                     self._apply_skin(obj, p.skin)
                 if p.overrides:
                     self._apply_overrides(obj, flat, p.overrides)
 
     def _animate(self):
-        """Moving props. Last: everything before samples the props at rest."""
-        for (path, name), objects in self.animated.items():
+        """Moving props. Last: everything before samples the props at rest.
+        Entities on an attachment of a moving prop follow its bone."""
+        carriers = {}                   # targetname -> (armature, {attachment: bone})
+        for (path, name, loop), objects in self.animated.items():
             try:
                 res = self.game.resource(path, self.map)
-                animate.animate(res, self._load_model(path), objects, name, self.scale)
+                arms = animate.animate(res, self._load_model(path), objects, name, self.scale, loop)
+                if arms:
+                    bones = model.attachment_bones(res)
+                    for (obj, _indices), arm in zip(objects, arms):
+                        if obj.get("cs_map_targetname"):
+                            carriers.setdefault(obj["cs_map_targetname"], (arm, bones))
             except Exception as exc:
                 self.stats.failed.append((path, f"animation {name}: {exc}"))
+        if not carriers:
+            return
+        for obj in self.followers:
+            hit = carriers.get(obj.get("cs_map_parent", ""))
+            if hit is not None and obj.get("cs_map_attachment") in hit[1]:
+                animate.follow(obj, hit[0], hit[1][obj["cs_map_attachment"]])
 
     def _apply_skin(self, obj, skin):
         """Swap materials of one object to a material group (skin) of its model."""

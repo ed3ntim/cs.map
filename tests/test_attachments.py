@@ -54,6 +54,10 @@ class TestModelAttachments(unittest.TestCase):
         # root 90 + attachment 90: facing -X
         np.testing.assert_allclose(a[:3, 0], (-1, 0, 0), atol=1e-9)
 
+    def test_attachment_bones(self):
+        res = FakeRes(skeleton(), [attachment("car_01"), attachment("r", root=True)])
+        self.assertEqual(M.attachment_bones(res), {"car_01": "car"})
+
     def test_root_influence(self):
         a = M.attachments(FakeRes(skeleton(), [attachment("r", root=True, rot=[0, 0, 0, 1], offset=(1, 2, 3))]))["r"]
         np.testing.assert_allclose(a, np.array([[1, 0, 0, 1], [0, 1, 0, 2], [0, 0, 1, 3], [0, 0, 0, 1]]), atol=1e-9)

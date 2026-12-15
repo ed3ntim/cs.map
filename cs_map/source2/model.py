@@ -191,6 +191,39 @@ def bone_matrices(data):
     return dict(zip(names, out))
 
 
+def attachment_bones(res):
+    """Bone each attachment follows (its strongest bone influence):
+    {name: bone name}. Attachments on the model root are left out."""
+    out = {}
+    for name, a in _attachment_records(res):
+        n = int(a.get("m_nInfluences", 1) or 0)
+        names = a.get("m_influenceNames") or []
+        weights = a.get("m_influenceWeights") or []
+        roots = a.get("m_bInfluenceRootTransform") or []
+        cand = [(float(weights[i]) if i < len(weights) else 1.0, names[i]) for i in range(min(n, len(names)))
+                if names[i] and not (i < len(roots) and roots[i])]
+        if cand and max(cand)[0] > 0.0:
+            out[name] = max(cand)[1]
+    return out
+
+
+def _attachment_records(res):
+    """(name, attachment KV) of the embedded meshes, first one per name."""
+    if not res.has("CTRL"):
+        return
+    seen = set()
+    for em in res.kv("CTRL").get("embedded_meshes", []):
+        block = em.get("m_nDataBlock", em.get("data_block"))
+        if block is None:
+            continue
+        for entry in res.kv(block).get("m_attachments") or []:
+            a = entry.get("value", entry) if isinstance(entry, dict) else {}
+            name = a.get("m_name") or entry.get("key", "")
+            if name and name not in seen:
+                seen.add(name)
+                yield name, a
+
+
 def attachments(res):
     """Attachments of a model in model space, bind pose: {name: 4x4}.
 
@@ -202,44 +235,36 @@ def attachments(res):
     data = res.kv("DATA") if res.has("DATA") else {}
     bones = bone_matrices(data)
     out = {}
-    for em in res.kv("CTRL").get("embedded_meshes", []):
-        block = em.get("m_nDataBlock", em.get("data_block"))
-        if block is None:
+    for name, a in _attachment_records(res):
+        n = int(a.get("m_nInfluences", 1) or 0)
+        names = a.get("m_influenceNames") or []
+        offs = a.get("m_vInfluenceOffsets") or []
+        rots = a.get("m_vInfluenceRotations") or []
+        weights = a.get("m_influenceWeights") or []
+        roots = a.get("m_bInfluenceRootTransform") or []
+        total, wsum = np.zeros((4, 4)), 0.0
+        for i in range(n):
+            w = float(weights[i]) if i < len(weights) else 1.0
+            if w <= 0.0:
+                continue
+            root = bool(roots[i]) if i < len(roots) else False
+            bone = np.identity(4) if root else bones.get(names[i] if i < len(names) else "")
+            if bone is None:
+                continue
+            total += w * (bone @ _pose(offs[i] if i < len(offs) else (0, 0, 0),
+                                       rots[i] if i < len(rots) else (0, 0, 0, 1)))
+            wsum += w
+        if wsum <= 0.0:
             continue
-        for entry in res.kv(block).get("m_attachments") or []:
-            a = entry.get("value", entry) if isinstance(entry, dict) else {}
-            name = a.get("m_name") or entry.get("key", "")
-            if not name or name in out:
-                continue
-            n = int(a.get("m_nInfluences", 1) or 0)
-            names = a.get("m_influenceNames") or []
-            offs = a.get("m_vInfluenceOffsets") or []
-            rots = a.get("m_vInfluenceRotations") or []
-            weights = a.get("m_influenceWeights") or []
-            roots = a.get("m_bInfluenceRootTransform") or []
-            total, wsum = np.zeros((4, 4)), 0.0
-            for i in range(n):
-                w = float(weights[i]) if i < len(weights) else 1.0
-                if w <= 0.0:
-                    continue
-                root = bool(roots[i]) if i < len(roots) else False
-                bone = np.identity(4) if root else bones.get(names[i] if i < len(names) else "")
-                if bone is None:
-                    continue
-                total += w * (bone @ _pose(offs[i] if i < len(offs) else (0, 0, 0),
-                                           rots[i] if i < len(rots) else (0, 0, 0, 1)))
-                wsum += w
-            if wsum <= 0.0:
-                continue
-            m = total / wsum
-            if a.get("m_bIgnoreRotation"):
-                m[:3, :3] = np.identity(3)
-            else:
-                # re-orthonormalize blended rotations
-                u, _s, vt = np.linalg.svd(m[:3, :3])
-                m[:3, :3] = u @ vt
-            m[3] = (0.0, 0.0, 0.0, 1.0)
-            out[name] = m
+        m = total / wsum
+        if a.get("m_bIgnoreRotation"):
+            m[:3, :3] = np.identity(3)
+        else:
+            # re-orthonormalize blended rotations
+            u, _s, vt = np.linalg.svd(m[:3, :3])
+            m[:3, :3] = u @ vt
+        m[3] = (0.0, 0.0, 0.0, 1.0)
+        out[name] = m
     return out
 
 

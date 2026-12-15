@@ -98,13 +98,18 @@ class TestSkinWeights(unittest.TestCase):
 
 
 class TestIdleAnimation(unittest.TestCase):
-    def test_props_only_and_not_what_others_hang_on(self):
+    def test_props_and_carriers(self):
         def prop(**kw):
             return {"classname": "prop_dynamic", "model": "a.vmdl", "origin": "0 0 0", "angles": "0 0 0", **kw}
         ents = [prop(IdleAnim="spin"), prop(DefaultAnim="sway", IdleAnim=""), prop(),
-                prop(targetname="carrier", IdleAnim="cycle"), prop(parentname="carrier,top")]
-        got = [p.animation for p in world.entity_placements(ents)]
-        self.assertEqual(got, ["spin", "sway", "", "", ""])
+                prop(targetname="carrier", StartingAnim="cycle", StartingAnimationLoopMode="ANIM_LOOP_MODE_LOOPING"),
+                prop(parentname="carrier,top", parentAttachmentName="car_01")]
+        places = world.entity_placements(ents)
+        self.assertEqual([(p.animation, p.loop) for p in places],
+                         [("spin", False), ("sway", False), ("", False), ("cycle", True), ("", False)])
+        self.assertEqual((places[4].props["cs_map_parent"], places[4].props["cs_map_attachment"]),
+                         ("carrier", "car_01"))
+        self.assertNotIn("cs_map_parent", places[3].props)
 
 
 class TestAnimate(unittest.TestCase):
@@ -138,6 +143,34 @@ class TestAnimate(unittest.TestCase):
         obj, arms = self.run_model(FakeRes(looping=False))
         self.assertEqual(arms, [])
         self.assertFalse(obj.modifiers)
+
+    def test_entity_loops_a_one_shot(self):
+        me = bpy.data.meshes.new("blade")
+        me.from_pydata([(0.11, 0, 0), (0.12, 0, 0), (0.11, 0.01, 0)], [], [(0, 1, 2)])
+        obj = bpy.data.objects.new("blade", me)
+        bpy.context.scene.collection.objects.link(obj)
+        weights = (np.zeros((3, 4), int), np.tile([1.0, 0, 0, 0], (3, 1)))
+        keep, animate.model_weights = animate.model_weights, lambda *a: weights
+        try:
+            arms = animate.animate(FakeRes(looping=False), [], [(obj, [0])], "Spin", 0.01, loop=True)
+        finally:
+            animate.model_weights = keep
+        self.assertEqual(len(arms), 1)
+
+    def test_child_follows_the_bone(self):
+        obj, arms = self.run_model(FakeRes())
+        obj.location = (5, 0, 0)        # the carrier somewhere in the map
+        bpy.context.view_layer.update()
+        child = bpy.data.objects.new("car", None)
+        bpy.context.scene.collection.objects.link(child)
+        child.location = (5.11, 0, 0.2)     # 0.01 beside the bone head (x = 0.1) at rest
+        self.assertIsNotNone(animate.follow(child, arms[0], "spin"))
+        self.assertIsNone(animate.follow(child, arms[0], "missing"))
+        sc = bpy.context.scene
+        fps = sc.render.fps / sc.render.fps_base
+        for seconds, want in ((0.0, (5.11, 0, 0.2)), (0.25, (5.1, 0.01, 0.2)), (0.5, (5.09, 0, 0.2))):
+            sc.frame_set(sc.frame_start + round(seconds * fps))
+            np.testing.assert_allclose(child.matrix_world.translation, want, atol=1e-3)
 
 
 if __name__ == "__main__":

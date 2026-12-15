@@ -92,11 +92,12 @@ def model_weights(res, flat, indices):
     return np.concatenate(bones), np.concatenate(weights)
 
 
-def animate(res, flat, objects, sequence_name, scale):
+def animate(res, flat, objects, sequence_name, scale, loop=False):
     """Animate ``objects`` ([(object, draw call indices)]) of one model.
+    ``loop``: the entity loops the sequence even if it is not a loop.
     Returns the armature objects (none if the model has no such loop)."""
     seq = animation.sequence(res, sequence_name)
-    if seq is None or not seq.looping or len(next(iter(seq.matrices.values()))) < 2:
+    if seq is None or not (seq.looping or loop) or len(next(iter(seq.matrices.values()))) < 2:
         return []
     bind = model.bone_matrices(res.kv("DATA"))
     names = list(bind)
@@ -119,3 +120,17 @@ def animate(res, flat, objects, sequence_name, scale):
         obj.modifiers.new("Animation", "ARMATURE").object = arm
         out.append(arm)
     return out
+
+
+def follow(child, arm, bone):
+    """``child`` moves with ``bone`` of ``arm`` (an entity on a parent
+    attachment): Child Of with the bone's rest as inverse, so it stays
+    where it was placed at rest."""
+    if bone not in arm.data.bones:
+        return None
+    con = child.constraints.new("CHILD_OF")
+    con.name = "Attachment"
+    con.target, con.subtarget = arm, bone
+    rest = arm.parent.matrix_world @ arm.matrix_parent_inverse @ arm.matrix_basis if arm.parent else arm.matrix_world
+    con.inverse_matrix = (rest @ arm.data.bones[bone].matrix_local).inverted()
+    return con

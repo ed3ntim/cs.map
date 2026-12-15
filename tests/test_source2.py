@@ -162,6 +162,14 @@ class TestKV3(unittest.TestCase):
                 self.assertTrue(kv3.is_kv3(data))
                 self.assertEqual(kv3.parse(data), self.DATA)
 
+    def test_zstd_blobs_in_a_second_frame(self):
+        import zstandard
+        main, blobs = b"buffer" * 50, bytes(range(256)) * 40
+        z = zstandard.ZstdCompressor()
+        data = z.compress(main) + z.compress(blobs)     # how long animations come
+        self.assertEqual(kv3._zstd(data, len(main) + len(blobs)), main + blobs)
+        self.assertEqual(kv3._zstd(z.compress(main + blobs), len(main) + len(blobs)), main + blobs)
+
     def test_inside_resource(self):
         res = Resource(kv3_writer.resource([("RED2", kv3_writer.write({})),
                                             ("DATA", kv3_writer.write({"m_name": "x"}))]), "test")

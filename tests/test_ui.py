@@ -68,5 +68,23 @@ class TestRegionOnlyAuto(unittest.TestCase):
         self.assertTrue(self.state.import_region)
 
 
+class TestCalloutFromScript(unittest.TestCase):
+    """Other tools call the operator without its search popup (no invoke)."""
+
+    def test_callout_by_name(self):
+        from cs_map import utils
+        g = utils.open_game()
+        if g is None or g.map_vpk("de_mirage") is None:
+            self.skipTest("de_mirage not installed")
+        picker._callouts.pop("de_mirage", None)
+        try:
+            self.assertEqual(bpy.ops.cs_map.region_callout(map_id="de_mirage", callout="BombsiteA"), {"FINISHED"})
+            self.assertTrue(picker.boxes(bpy.context.scene, "de_mirage"))
+        finally:
+            for o in picker.boxes(bpy.context.scene, "de_mirage"):
+                bpy.data.objects.remove(o)
+            bpy.context.window_manager.cs_map.import_region = False
+
+
 if __name__ == "__main__":
     unittest.main()

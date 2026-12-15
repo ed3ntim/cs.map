@@ -58,8 +58,19 @@ def parse_end(data, offset=0, size=None):
 
 
 def _zstd(data, size):
+    """All frames up to ``size`` bytes: large blob data (long animations)
+    comes as a second frame after the buffer, not in the same one."""
     import zstandard
-    return zstandard.ZstdDecompressor().decompress(bytes(data), max_output_size=size)
+    data = bytes(data)
+    out = zstandard.ZstdDecompressor().decompress(data, max_output_size=size)
+    if len(out) < size:
+        dobj = zstandard.ZstdDecompressor().decompressobj()
+        out = dobj.decompress(data)
+        while len(out) < size and dobj.unused_data:
+            rest = dobj.unused_data
+            dobj = zstandard.ZstdDecompressor().decompressobj()
+            out += dobj.decompress(rest)
+    return out
 
 
 def _zstd_stream(data, size):

@@ -20,7 +20,7 @@ IDENTITY = np.identity(4, dtype=np.float64)
 
 class Placement:
     __slots__ = ("kind", "model", "matrix", "tint", "draw_calls", "tints", "skin", "layer", "props",
-                 "overrides", "animation")
+                 "overrides", "animation", "loop")
 
     def __init__(self, kind, model, matrix, tint=(1.0, 1.0, 1.0, 1.0), draw_calls=None,
                  tints=None, skin="", layer="", props=None):
@@ -35,6 +35,7 @@ class Placement:
         self.props = props or {}     # extra custom properties for the object
         self.overrides = []          # [(mesh index, draw call index, vmat)] from m_materialOverrides
         self.animation = ""          # sequence a prop plays from the start
+        self.loop = False            # the entity loops it even if the sequence does not
 
     def __repr__(self):
         return f"Placement({self.kind}, {self.model!r}, dc={self.draw_calls})"
@@ -145,18 +146,23 @@ def world_placements(game, map_name):
     return world, out
 
 
+_LOOP_MODE = {"idleanim": "idleanimationloopmode", "startinganim": "startinganimationloopmode"}
+
+
 def idle_animation(ent):
-    """Sequence a prop plays by itself (key case differs between maps)."""
+    """(sequence, loop) a prop plays by itself (key case differs between
+    maps); loop = the entity asks for ANIM_LOOP_MODE_LOOPING."""
     keys = {k.lower(): v for k, v in ent.items()}
-    return next((str(keys[k]) for k in ("idleanim", "startinganim", "defaultanim") if keys.get(k)), "")
+    for k in ("idleanim", "startinganim", "defaultanim"):
+        if keys.get(k):
+            return str(keys[k]), str(keys.get(_LOOP_MODE.get(k, "")) or "") == "ANIM_LOOP_MODE_LOOPING"
+    return "", False
 
 
 def entity_placements(ents):
     """Placements of the visible entities with a model."""
     from . import entities as E
     out = []
-    # what others hang on stays at rest: the children are placed once
-    carriers = {str(e.get("parentname") or "").split(",")[0] for e in ents} - {""}
     for ent in ents:
         path = E.model_path(ent)
         cls = ent.get("classname", "")
@@ -168,8 +174,12 @@ def entity_placements(ents):
         props = {"cs_map_class": cls}
         if ent.get("targetname"):
             props["cs_map_targetname"] = str(ent["targetname"])
+        parent = str(ent.get("parentname") or "").split(",")[0]
+        if parent and ent.get("parentAttachmentName"):
+            props["cs_map_parent"] = parent
+            props["cs_map_attachment"] = str(ent["parentAttachmentName"])
         out.append(Placement("entity", path, E.transform(ent), E.render_color(ent),
                              skin="" if skin in ("default", "0", 0) else str(skin), props=props))
-        if cls.startswith("prop_dynamic") and ent.get("targetname") not in carriers:
-            out[-1].animation = idle_animation(ent)
+        if cls.startswith("prop_dynamic"):
+            out[-1].animation, out[-1].loop = idle_animation(ent)
     return out
