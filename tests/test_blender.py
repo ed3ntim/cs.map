@@ -223,6 +223,100 @@ class TestWithGame(unittest.TestCase):
             bpy.data.materials.remove(mat)
             bpy.data.images.remove(img)
 
+    def test_vertex_probes_only_where_used(self):
+        # EEVEE: at most 15 vertex attributes per material. A lightmapped
+        # material reads no per vertex probes; a mesh with them gets a copy.
+        from cs_map.importer import baked
+        mat = bpy.data.materials.new("lm shared")
+        mat.use_nodes = True
+        img = bpy.data.images.new("lm shared", 4, 4, float_buffer=True)
+        lit_me = bpy.data.meshes.new("lm lit")
+        lit_me.uv_layers.new(name=baked.LIGHTMAP_UV)
+        lit_me.materials.append(mat)
+        probe_me = bpy.data.meshes.new("lm probe")
+        probe_me.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
+        probe_me.materials.append(mat)
+        lit, probe = bpy.data.objects.new("lm lit", lit_me), bpy.data.objects.new("lm probe", probe_me)
+
+        class Sampler:
+            @staticmethod
+            def many(points):
+                import numpy as np
+                return np.ones((len(points), 6, 3)), np.ones(len(points), bool)
+
+        def geometry_attrs(m):
+            return [n for n in m.node_tree.nodes if n.bl_idname == "ShaderNodeAttribute" and n.attribute_type == "GEOMETRY"]
+        mats = [mat]
+        try:
+            self.assertEqual(baked.apply(mats, [lit, probe], img, (1.0, 1.0), Sampler()), 2)
+            copy = probe_me.materials[0]
+            self.assertIsNot(copy, mat)
+            self.assertIn(copy, mats)
+            self.assertIs(lit_me.materials[0], mat)
+            self.assertEqual(geometry_attrs(mat), [])
+            self.assertEqual(len(geometry_attrs(copy)), 6)
+            uv_maps = lambda m: [n.uv_map for n in m.node_tree.nodes if n.bl_idname == "ShaderNodeUVMap"]
+            self.assertEqual(uv_maps(mat), [baked.LIGHTMAP_UV])
+            self.assertEqual(uv_maps(copy), [])
+        finally:
+            for o in (lit, probe):
+                bpy.data.objects.remove(o)
+            for me in (lit_me, probe_me):
+                bpy.data.meshes.remove(me)
+            for m in mats:
+                bpy.data.materials.remove(m)
+            bpy.data.images.remove(img)
+
+    def test_foreign_objects_get_probe_ambient(self):
+        # agents and own objects in a baked map get the probe ambient at their position (#82)
+        import numpy as np
+        from cs_map.importer import baked
+        from cs_map.source2.probes import Volume
+        scene = bpy.data.scenes.new("probe field")
+        root = bpy.data.collections.new("pf map")
+        root["cs_map_map"] = "pf"
+        scene.collection.children.link(root)
+        vol = Volume((0, 0, 0), np.eye(3), (0, 0, 0), (100, 10, 10), (2, 1, 1), (0, 0, 0), "t")
+
+        class Sampler:      # left cell dark, right cell bright, x up to 1 in Blender units
+            @staticmethod
+            def many(points):
+                vals = np.where(np.asarray(points)[:, :1, None] > 0.5, 2.0, 0.5) * np.ones((len(points), 6, 3))
+                return vals.astype(np.float32), np.ones(len(points), bool)
+        field = baked.probe_field("pf probes", [vol], Sampler, 0.01, root)
+        mat = bpy.data.materials.new("pf agent")
+        mat.use_nodes = True
+        me = bpy.data.meshes.new("pf agent")
+        me.from_pydata([(0, 0, 0), (0.1, 0, 0), (0, 0.1, 0)], [], [(0, 1, 2)])
+        me.materials.append(mat)
+        agent = bpy.data.objects.new("pf agent", me)
+        scene.collection.objects.link(agent)
+        mapped = bpy.data.objects.new("pf map mesh", bpy.data.meshes.new("pf map mesh"))
+        root.objects.link(mapped)
+        try:
+            self.assertEqual(len(field.data.vertices), 2)
+            self.assertEqual(baked.light_foreign(scene), 1)     # the map's own mesh is not foreign
+            self.assertTrue(mat.get("cs_map_baked"))
+            self.assertAlmostEqual(agent[baked.AMBIENT[0]][0], 0.5)
+            self.assertNotIn(baked.AMBIENT[0], mapped)
+            self.assertEqual(baked.light_foreign(scene), 0)     # unmoved: nothing to do
+            agent.location.x = 0.8
+            scene.view_layers[0].update()
+            self.assertEqual(baked.light_foreign(scene), 1)
+            self.assertAlmostEqual(agent[baked.AMBIENT[0]][0], 2.0)
+            bpy.data.objects.remove(field)
+            self.assertEqual(baked.light_foreign(scene), 1)     # map gone: no ambient left over
+            self.assertNotIn(baked.AMBIENT[0], agent)
+        finally:
+            for o in (agent, mapped):
+                d = o.data
+                bpy.data.objects.remove(o)
+                bpy.data.meshes.remove(d)
+            bpy.data.meshes.remove(bpy.data.meshes["pf probes"])
+            bpy.data.materials.remove(mat)
+            bpy.data.collections.remove(root)
+            bpy.data.scenes.remove(scene)
+
     def test_lightmap_skips_transmitted_light(self):
         # water / glass: only the opaque share 1 - transmission gets the
         # baked emission, else near clear water glows in its fog color

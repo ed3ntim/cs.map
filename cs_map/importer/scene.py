@@ -560,8 +560,14 @@ class MapImporter:
                 except Exception:
                     directional = None
                 objs = [o for o in root.all_objects if o.type == "MESH"]
-                baked.apply([m for m in self.materials.values() if m is not None], objs, image, scale,
-                            self._probe_sampler(), directional)
+                mats = [m for m in self.materials.values() if m is not None]
+                known = len(mats)
+                sampler = self._probe_sampler()
+                baked.apply(mats, objs, image, scale, sampler, directional)
+                for m in mats[known:]:      # copies for per vertex probes, for the cubemaps below
+                    self.materials[m.name.lower()] = m
+                if not self.as_skybox:
+                    self.field_sampler = sampler     # probe field at the end of the import (#82)
         if self.as_skybox:
             return              # lit by the main map's sun and world
         col = self._collection(f"{self.map} Lights", root)
@@ -842,6 +848,9 @@ class MapImporter:
         if self.nav:
             self.progress(0.98, "Nav mesh")
             self._import_nav(root)
+        if getattr(self, "field_sampler", None) is not None:
+            # last: no import step may take the points for geometry
+            baked.probe_field(f"{self.map} Probes", probes.volumes(self.entities), self.field_sampler, self.scale, root)
         self._animate()
         if not self.as_skybox:
             self._setup_compositor(root, context)

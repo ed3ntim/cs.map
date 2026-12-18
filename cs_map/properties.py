@@ -105,12 +105,14 @@ def register():
         bpy.utils.register_class(c)
     bpy.types.WindowManager.cs_map = bpy.props.PointerProperty(type=CSMAP_PG_state)
     bpy.types.Scene.cs_map_daytime = bpy.props.PointerProperty(type=CSMAP_PG_daytime)
-    from .importer import daytime
+    from .importer import baked, daytime
     daytime.register()
+    baked.register()
 
 
 def unregister():
-    from .importer import daytime
+    from .importer import baked, daytime
+    baked.unregister()
     daytime.unregister()
     del bpy.types.Scene.cs_map_daytime
     del bpy.types.WindowManager.cs_map

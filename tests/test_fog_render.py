@@ -124,7 +124,8 @@ class TestFogRender(unittest.TestCase):
             px = np.array(img.pixels[:], np.float32).reshape(16, 16, 4)
         finally:
             bpy.data.images.remove(img)
-        return px[14, 8, :3], px[1, 8, :3]      # rows bottom up: sky near the top, plane below
+        # whole rows (bottom up: sky near the top, plane below): dithered transparency is noisy per pixel
+        return px[14, :, :3].mean(0), px[1, :, :3].mean(0)
 
     def test_camera_after_import(self):
         """A map imported into a scene without camera has fog once there is one."""

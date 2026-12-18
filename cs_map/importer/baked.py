@@ -117,8 +117,13 @@ def _tangent_normal(bsdf):
     return nm.inputs["Color"].links[0].from_socket
 
 
-def add_lightmap(mat, image, uv_scale, directional=None):
+def add_lightmap(mat, image, uv_scale, directional=None, vertex_probes=True, lightmap=True):
     """Adds ``albedo * irradiance`` as emission to a material. Idempotent.
+
+    ``vertex_probes`` / ``lightmap``: read the probe ambient per vertex /
+    the lightmap. Off where no user of the material has them: EEVEE
+    compiles at most 15 vertex attributes per material, blend layers with
+    rain leave no room for both.
 
     ``directional``: the directional irradiance lightmap. R, G hold the
     dominant light direction in tangent space (Blender: x = R, y = -G,
@@ -145,23 +150,24 @@ def add_lightmap(mat, image, uv_scale, directional=None):
         return n
 
     x0, y0 = bsdf.location.x - 1400, bsdf.location.y - 900
-    uv = node("ShaderNodeUVMap", x0, y0)
-    uv.uv_map = LIGHTMAP_UV
-    sx, sy = uv_scale
-    # game lightmap uv = uv * scale; the importer flipped V
-    mp = node("ShaderNodeMapping", x0 + 200, y0)
-    mp.inputs["Scale"].default_value = (sx, sy, 1.0)
-    mp.inputs["Location"].default_value = (0.0, 1.0 - sy, 0.0)
-    links.new(uv.outputs[0], mp.inputs["Vector"])
-    tex = node("ShaderNodeTexImage", x0 + 400, y0)
-    tex.image = image
-    tex.extension = "EXTEND"
-    links.new(mp.outputs[0], tex.inputs["Vector"])
-    lightmap = tex.outputs["Color"]
-    normal_col = _tangent_normal(bsdf) if directional is not None else None
-    if normal_col is not None:
-        lightmap = _directional(node, links, mp.outputs[0], directional, normal_col, lightmap,
-                                x0 + 400, y0 + 400)
+    if lightmap:
+        uv = node("ShaderNodeUVMap", x0, y0)
+        uv.uv_map = LIGHTMAP_UV
+        sx, sy = uv_scale
+        # game lightmap uv = uv * scale; the importer flipped V
+        mp = node("ShaderNodeMapping", x0 + 200, y0)
+        mp.inputs["Scale"].default_value = (sx, sy, 1.0)
+        mp.inputs["Location"].default_value = (0.0, 1.0 - sy, 0.0)
+        links.new(uv.outputs[0], mp.inputs["Vector"])
+        tex = node("ShaderNodeTexImage", x0 + 400, y0)
+        tex.image = image
+        tex.extension = "EXTEND"
+        links.new(mp.outputs[0], tex.inputs["Vector"])
+        lightmap = tex.outputs["Color"]
+        normal_col = _tangent_normal(bsdf) if directional is not None else None
+        if normal_col is not None:
+            lightmap = _directional(node, links, mp.outputs[0], directional, normal_col, lightmap,
+                                    x0 + 400, y0 + 400)
 
     # objects without lightmap: light probe ambient cube, weights = normal^2
     geo = node("ShaderNodeNewGeometry", x0, y0 - 700)
@@ -187,7 +193,7 @@ def add_lightmap(mat, image, uv_scale, directional=None):
         # only one of the two is set, a missing attribute reads as zero
         sums = node("ShaderNodeVectorMath", x0 + 950, yy)
         sums.operation = "ADD"
-        for j, kind in enumerate(("GEOMETRY", "OBJECT")):
+        for j, kind in enumerate(("GEOMETRY", "OBJECT") if vertex_probes else ("OBJECT",)):
             attr = node("ShaderNodeAttribute", x0 + 750, yy - 90 * j)
             attr.attribute_type = kind
             attr.attribute_name = name
@@ -212,7 +218,8 @@ def add_lightmap(mat, image, uv_scale, directional=None):
     light.data_type = "RGBA"
     links.new(flag.outputs["Fac"], light.inputs["Factor"])
     links.new(probe, light.inputs["A"])
-    links.new(lightmap, light.inputs["B"])
+    if lightmap:
+        links.new(lightmap, light.inputs["B"])
 
     albedo = _base_color(tree, bsdf)
     mul = node("ShaderNodeMix", x0 + 800, y0)
@@ -401,18 +408,41 @@ def set_probes(objects, sampler):
 
 def apply(materials, objects, image, uv_scale, sampler=None, directional=None):
     """Baked light emission for the materials of the given objects:
-    lightmap where there are lightmap UVs, else light probes."""
+    lightmap where there are lightmap UVs, else light probes. Material
+    copies made for per vertex probes are appended to ``materials``."""
     flag_objects(objects)
     if sampler is not None:
         set_probes(objects, sampler)
-    used = set()
+    used, lit, per_vertex = set(), set(), []
     for obj in objects:
         if obj.type == "MESH" and (obj.get(OBJECT_FLAG) or obj.get(PROBE_FLAG)):
-            used.update(id(s.material) for s in obj.material_slots if s.material)
+            mats = {id(s.material) for s in obj.material_slots if s.material}
+            used |= mats
+            if obj.get(OBJECT_FLAG):
+                lit |= mats
+            elif AMBIENT[0] in obj.data.attributes:
+                per_vertex.append(obj)
+    # per vertex probes on a lightmapped material: an own copy for those objects
+    copies = {}
+    for obj in per_vertex:
+        for slot in obj.material_slots:
+            mat = slot.material
+            if mat is None or id(mat) not in lit or mat.get("cs_map_shader") in SKIP_SHADERS:
+                continue
+            if mat not in copies:
+                copies[mat] = mat.copy()
+                copies[mat].name = mat.name + " (probes)"
+            if slot.link == "OBJECT":
+                slot.material = copies[mat]
+            else:
+                obj.data.materials[slot.slot_index] = copies[mat]
+    vertex = {id(s.material) for o in per_vertex for s in o.material_slots if s.material}
+    materials.extend(copies.values())
     n = 0
     for mat in materials:
-        if id(mat) in used and mat.get("cs_map_shader") not in SKIP_SHADERS:
-            n += add_lightmap(mat, image, uv_scale, directional)
+        if id(mat) in used | vertex and mat.get("cs_map_shader") not in SKIP_SHADERS:
+            n += add_lightmap(mat, image, uv_scale, directional,
+                              vertex_probes=id(mat) in vertex, lightmap=id(mat) in lit)
     return n
 
 
@@ -427,3 +457,129 @@ def render_settings(scene):
     ee.use_fast_gi = True
     ee.fast_gi_method = "AMBIENT_OCCLUSION_ONLY"
     ee.ray_tracing_options.trace_max_roughness = 0.7
+
+
+# Objects that are not part of the map (agents, own props) get the probe
+# ambient at their position, as the game lights them (#82). The import keeps
+# the probe cells as a hidden point mesh, a handler looks them up.
+FIELD = "cs_map_probe_field"        # object property: point mesh with the probe ambient
+AUTO = "cs_map_probe_auto"          # object property: ambient set by the handler
+_cache = {"key": None, "co": None, "vals": None, "pos": {}}
+FIELD_POINTS = 100_000              # cells kept per map: the full grid of a map is millions
+
+
+def probe_field(name, vols, sampler, scale, collection):
+    """Hidden point mesh with the ambient at every probe cell center, or None."""
+    import numpy as np
+    pts = []
+    total = sum(int(np.prod(v.size)) for v in vols)
+    step = max(1, int(np.ceil((total / FIELD_POINTS) ** (1 / 3))))
+    for v in vols:
+        axes = [(np.arange(step // 2, n, step) + 0.5) / n for n in v.size]
+        t = np.stack(np.meshgrid(*axes, indexing="ij"), -1).reshape(-1, 3)
+        pts.append(v.origin + (v.mins + t * (v.maxs - v.mins)) @ v.rot.T)
+    if not pts:
+        return None
+    co = np.concatenate(pts) * scale
+    vals, inside = sampler.many(co)
+    co, vals = co[inside], vals[inside]
+    if not len(co):
+        return None
+    me = bpy.data.meshes.new(name)
+    me.vertices.add(len(co))
+    me.vertices.foreach_set("co", np.ascontiguousarray(co, np.float32).ravel())
+    for k, attr_name in enumerate(AMBIENT):
+        attr = me.attributes.new(attr_name, "FLOAT_VECTOR", "POINT")
+        attr.data.foreach_set("vector", np.ascontiguousarray(vals[:, k], np.float32).ravel())
+    obj = bpy.data.objects.new(name, me)
+    obj[FIELD] = 1
+    obj.hide_viewport = obj.hide_render = True
+    obj.hide_select = True
+    collection.objects.link(obj)
+    return obj
+
+
+def _field(fields):
+    """All probe points of the fields (n, 3) and their (n, 6, 3) values."""
+    import numpy as np
+    key = tuple((o.name, len(o.data.vertices), tuple(o.matrix_world.translation)) for o in fields)
+    if _cache["key"] != key:
+        cos, vals = [], []
+        for o in fields:
+            me, n = o.data, len(o.data.vertices)
+            co = np.empty(n * 3, np.float32)
+            me.vertices.foreach_get("co", co)
+            m = np.array(o.matrix_world)
+            cos.append(co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3])
+            v = np.zeros((n, len(AMBIENT), 3), np.float32)
+            for k, attr_name in enumerate(AMBIENT):
+                if attr_name in me.attributes:
+                    buf = np.empty(n * 3, np.float32)
+                    me.attributes[attr_name].data.foreach_get("vector", buf)
+                    v[:, k] = buf.reshape(-1, 3)
+            vals.append(v)
+        _cache.update(key=key, co=np.concatenate(cos), vals=np.concatenate(vals), pos={})
+    return _cache["co"], _cache["vals"]
+
+
+def light_foreign(scene, depsgraph=None):
+    """Probe ambient for the scene's meshes that are not part of a baked
+    map, at their bounding box center. Returns the number of updated objects."""
+    from mathutils import Vector
+    fields = [o for o in scene.objects if o.get(FIELD) and o.type == "MESH"]
+    n = 0
+    if not fields:
+        for obj in scene.objects:          # map removed: no ambient left over
+            if obj.get(AUTO):
+                for name in AMBIENT + (PROBE_FLAG, AUTO):
+                    obj.pop(name, None)
+                obj.update_tag()
+                n += 1
+        return n
+    import numpy as np
+    co, vals = _field(fields)
+    seen = _cache["pos"]
+    maps = set()
+    for col in bpy.data.collections:
+        if col.get("cs_map_map"):
+            maps.add(col)
+            maps.update(col.children_recursive)
+    for obj in scene.objects:
+        if obj.type != "MESH" or any(c in maps for c in obj.users_collection):
+            continue
+        ev = obj.evaluated_get(depsgraph) if depsgraph is not None else obj
+        center = ev.matrix_world @ (sum((Vector(c) for c in ev.bound_box), Vector()) / 8.0)
+        pos = tuple(round(c, 3) for c in center)
+        if seen.get(obj.name) == pos and obj.get(AUTO):
+            continue
+        seen[obj.name] = pos
+        for slot in obj.material_slots:
+            if slot.material is not None and slot.material.get("cs_map_shader") not in SKIP_SHADERS:
+                add_lightmap(slot.material, None, (1.0, 1.0), vertex_probes=False, lightmap=False)
+        i = int(np.argmin(((co - np.array(center)) ** 2).sum(1)))
+        # the evaluated copy too: an animation render has synced it already
+        for target in {obj, ev}:
+            for k, name in enumerate(AMBIENT):
+                target[name] = [float(c) for c in vals[i, k]]
+            target[PROBE_FLAG] = target[AUTO] = 1
+        if depsgraph is None or depsgraph.mode != "RENDER":
+            obj.update_tag()        # in a render it drops the animated transform of the frame
+        n += 1
+    return n
+
+
+@bpy.app.handlers.persistent
+def _on_update(scene, depsgraph=None):
+    light_foreign(scene, depsgraph)
+
+
+def register():
+    for hs in (bpy.app.handlers.depsgraph_update_post, bpy.app.handlers.frame_change_post):
+        if _on_update not in hs:
+            hs.append(_on_update)
+
+
+def unregister():
+    for hs in (bpy.app.handlers.depsgraph_update_post, bpy.app.handlers.frame_change_post):
+        if _on_update in hs:
+            hs.remove(_on_update)
