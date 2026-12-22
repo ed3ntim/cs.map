@@ -12,12 +12,13 @@ interpolated.
 import numpy as np
 
 from . import entities as E
-from . import physics
+from . import nav, physics
 from .model import Part
 
 PREFILTER = 2048.0          # placements farther than this from the region are skipped unread
 CALLOUT_MARGIN = (64.0, 64.0, 32.0)   # around a callout volume (x, y, below)
 CALLOUT_ABOVE = 384.0                 # walls and roofs above the walkable volume
+SINGLE_FLOOR = 0.2          # share of the floor that lies below the split without a floor above it
 
 
 class Region:
@@ -75,6 +76,42 @@ def level_z(sections, level, world_z):
     secs = sorted(sections, key=lambda s: s[1])
     _name, a, b = secs[0] if level == "lower" else secs[-1]
     return max(a, zmin), min(b, zmax)
+
+
+def nav_floors(game, map_name):
+    """Bounds (lo, hi) of the nav polygons, None without a readable nav mesh."""
+    try:
+        verts, sizes, idx = nav.read(game.read(f"maps/{map_name}.nav", map_name))
+    except (FileNotFoundError, nav.NavError):
+        return None
+    if not len(sizes):
+        return None
+    start = np.concatenate([[0], np.cumsum(sizes)[:-1]])
+    pts = verts[idx].astype(np.float64)
+    return np.minimum.reduceat(pts, start), np.maximum.reduceat(pts, start)
+
+
+def box_z(sections, level, world_z, floors, lo, hi):
+    """Z range of a box drawn from lo to hi (XY) on a radar level.
+
+    The levels only separate floors that lie above each other (de_nuke).
+    Where the lower floor has nothing above it (most of de_train), both
+    radars show the same ground: the box then takes the full height.
+    ``floors``: see ``nav_floors``.
+    """
+    z = level_z(sections, level, world_z)
+    if len(sections) < 2 or floors is None:
+        return z
+    split = min(sections, key=lambda s: s[1])[2]
+    flo, fhi = floors
+    mid = (flo + fhi) * 0.5
+    area = np.prod(fhi[:, :2] - flo[:, :2], axis=1)
+    inside = np.all((mid[:, :2] >= np.asarray(lo)[:2]) & (mid[:, :2] <= np.asarray(hi)[:2]), axis=1)
+    upper = mid[:, 2] >= split
+    low = np.nonzero(inside & ~upper)[0]
+    p = mid[low, None, :2]
+    covered = np.any(np.all((p >= flo[upper, :2]) & (p <= fhi[upper, :2]), axis=2), axis=1)
+    return tuple(world_z) if area[low[~covered]].sum() > SINGLE_FLOOR * area[inside].sum() else z
 
 
 def transform(points, matrix):

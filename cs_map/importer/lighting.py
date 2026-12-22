@@ -1020,6 +1020,9 @@ def _fog_layers(ng, scene, rl, image, fogs, scale, location):
     solid = _math(ng, "LESS_THAN", rl.outputs["Depth"], SKY_DEPTH, location=(x + 300, y - 450))
     solid.node.label = "Not Sky"
     _sky_threshold_driver(ng, solid.node.inputs[1], scene)
+    # the Cycles viewport leaves depth and position empty (0): no fog there
+    known = _math(ng, "GREATER_THAN", rl.outputs["Depth"], 0.0, location=(x + 300, y - 600))
+    solid = _math(ng, "MULTIPLY", solid, known, location=(x + 450, y - 450))
     for fog, levels in fogs:
         x += 500
         span = max(fog.end - fog.start, 1.0) * scale

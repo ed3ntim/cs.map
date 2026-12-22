@@ -150,6 +150,19 @@ class TestFogRender(unittest.TestCase):
                 self.assertGreater(ground[0], 0.3)      # partly fogged red
                 self.assertGreater(ground[1], 0.3)      # and still green
 
+    def test_no_fog_without_passes(self):
+        """The Cycles viewport hands the compositor empty depth and position
+        passes: no fog then, instead of one even layer over everything."""
+        self.cam.location = (150.0, 0.0, 0.0)       # away from the origin, where an empty position pass points
+        lighting.setup_fog(self.scene, RED_FOG, 1.0)
+        ng = self.scene.compositing_node_group
+        for link in [k for k in ng.links if k.from_socket.name in ("Depth", "Position")]:
+            sock = link.to_socket
+            ng.links.remove(link)
+            sock.default_value = 0.0 if sock.type == "VALUE" else (0.0, 0.0, 0.0)
+        _sky, ground = self.render("CYCLES")
+        np.testing.assert_allclose(ground, (0.0, 1.0, 0.0), atol=0.02)
+
     def test_height_fog(self):
         # the plane lies at z -100: fog that is full there and gone at 0
         for height, want in (((-100.0, 0.0, 1.0), 1.0), ((0.0, -200.0, 2.0), 0.25), ((100.0, -100.0, 1.0), 0.0)):

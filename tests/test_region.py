@@ -105,6 +105,21 @@ class TestRegion(unittest.TestCase):
         self.assertEqual(R.level_z(secs, "lower", (-1216, 1760)), (-1216, -495.0))
         self.assertEqual(R.level_z([], "main", (-320, 1409)), (-320, 1409))
 
+    def test_box_z_splits_only_stacked_floors(self):
+        """The main radar also shows lower floors with nothing above them
+        (de_train): a box drawn there must not start above the ground."""
+        secs = [("default", -50.0, 20000.0), ("lower", -5000.0, -50.0)]
+        wz = (-568.0, 1411.0)
+        # nav polygons: ground at -224 for x 0..200, an upper floor at 0 for x 100..200
+        floors = (np.array([[0, 0, -224], [100, 0, -224], [100, 0, 0]], float),
+                  np.array([[100, 100, -224], [200, 100, -224], [200, 100, 0]], float))
+        for level in ("main", "lower"):
+            self.assertEqual(R.box_z(secs, level, wz, floors, (0, 0), (90, 90)), wz)
+        self.assertEqual(R.box_z(secs, "main", wz, floors, (110, 0), (200, 100)), (-50.0, 1411.0))
+        self.assertEqual(R.box_z(secs, "lower", wz, floors, (110, 0), (200, 100)), (-568.0, -50.0))
+        self.assertEqual(R.box_z(secs, "main", wz, None, (0, 0), (90, 90)), (-50.0, 1411.0))      # no nav mesh
+        self.assertEqual(R.box_z(secs, "main", wz, floors, (900, 900), (950, 950)), (-50.0, 1411.0))
+
     def test_nav_polygons(self):
         from cs_map.importer.scene import _cut_polygons
         verts = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [9, 9, 0], [10, 9, 0], [9, 10, 0]])

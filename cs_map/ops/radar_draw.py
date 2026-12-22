@@ -4,7 +4,7 @@
 
 The radar is drawn as a 2D overlay over the 3D Viewport. Every dragged
 rectangle becomes a region box (empty) at its world position, with the
-Z range of the shown radar level. The viewport stays navigable (middle
+Z range of the shown radar level (see ``region.box_z``). The viewport stays navigable (middle
 mouse, wheel); the boxes can be edited afterwards like any object.
 """
 
@@ -77,8 +77,8 @@ class CSMAP_OT_region_draw(bpy.types.Operator):
         except Exception as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
-        wz = picker.world_z(g, self.map)
-        self.z = {level: regions.level_z(self.ov.sections, level, wz) for level, _img in self.levels}
+        self.world_z = picker.world_z(g, self.map)
+        self.floors = regions.nav_floors(g, self.map) if len(self.ov.sections) > 1 else None
         self.textures = {}
         self.level = 0
         self.scale = utils.unit_scale()
@@ -139,7 +139,8 @@ class CSMAP_OT_region_draw(bpy.types.Operator):
             return
         rect = _overlay_rect(self.region)
         level = self.levels[self.level][0]
-        lo, hi = regions.radar_box(self.ov, screen_to_radar(rect, *a), screen_to_radar(rect, *b), self.z[level])
+        lo, hi = regions.radar_box(self.ov, screen_to_radar(rect, *a), screen_to_radar(rect, *b), self.world_z)
+        lo[2], hi[2] = regions.box_z(self.ov.sections, level, self.world_z, self.floors, lo, hi)
         obj = picker.add_box(context, self.map, lo, hi, self.scale, name=f"{self.map} box")
         self.added.append(obj.name)
 
