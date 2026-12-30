@@ -34,6 +34,7 @@ LIGHTMAP_SIZE = 4096                # mip used from the 8k lightmap (float image
 # of the BAKED_ALBEDO node, the Base Color is relinked to DIRECT_ALBEDO
 BAKED_ALBEDO = "Baked Albedo"
 DIRECT_ALBEDO = "Direct Albedo"
+BAKED_COLOR = "cs_map Baked Color"  # node: albedo x baked light
 
 
 def lighting_info(world_data):
@@ -223,6 +224,7 @@ def add_lightmap(mat, image, uv_scale, directional=None, vertex_probes=True, lig
 
     albedo = _base_color(tree, bsdf)
     mul = node("ShaderNodeMix", x0 + 800, y0)
+    mul.name = BAKED_COLOR
     mul.data_type = "RGBA"
     mul.blend_type = "MULTIPLY"
     mul.inputs["Factor"].default_value = 1.0
@@ -522,6 +524,19 @@ def _field(fields):
     return _cache["co"], _cache["vals"]
 
 
+def _follow_color(mat):
+    """The baked light of a foreign material uses its current Base Color:
+    patches, stickers and skins are often put on after the light."""
+    mul = mat.node_tree.nodes.get(BAKED_COLOR) if mat.node_tree else None
+    bsdf = _principled(mat.node_tree) if mul else None
+    color = bsdf.inputs["Base Color"] if bsdf else None
+    if color is None or not color.is_linked:
+        return
+    albedo = mul.inputs["A"]
+    if not albedo.is_linked or albedo.links[0].from_socket != color.links[0].from_socket:
+        mat.node_tree.links.new(color.links[0].from_socket, albedo)
+
+
 def light_foreign(scene, depsgraph=None):
     """Probe ambient for the scene's meshes that are not part of a baked
     map, at their bounding box center. Returns the number of updated objects."""
@@ -547,6 +562,9 @@ def light_foreign(scene, depsgraph=None):
     for obj in scene.objects:
         if obj.type != "MESH" or any(c in maps for c in obj.users_collection):
             continue
+        for slot in obj.material_slots:
+            if slot.material is not None:
+                _follow_color(slot.material)
         ev = obj.evaluated_get(depsgraph) if depsgraph is not None else obj
         center = ev.matrix_world @ (sum((Vector(c) for c in ev.bound_box), Vector()) / 8.0)
         pos = tuple(round(c, 3) for c in center)

@@ -10,6 +10,7 @@ import bpy
 
 # "cs_map" for legacy installs, "bl_ext.<repo>.cs_map" for extensions.
 ADDON_ID = __package__
+ADDON_DIR = os.path.dirname(os.path.abspath(__file__))
 # Name of the module towards a host add-on (cs.blend), whatever the package path.
 MODULE_ID = "cs_map"
 

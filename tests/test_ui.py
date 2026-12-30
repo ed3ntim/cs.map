@@ -52,6 +52,32 @@ class TestMapFilter(unittest.TestCase):
         self.assertEqual(order, [])
 
 
+class TestPanels(unittest.TestCase):
+    def test_all_panels(self):
+        from cs_map import ui
+        from panel_probe import draw
+        state = bpy.context.window_manager.cs_map
+        saved = [(m.name, m.map_id) for m in state.maps]
+        state.maps.clear()
+        self.assertEqual(draw(ui.CSMAP_PT_import), [])
+        draw(ui.CSMAP_PT_library)    # nothing found: only the status
+        item = state.maps.add()
+        item.name, item.map_id, state.active = "Test", "de_test", 0
+        coll = bpy.data.collections.new("de_test")
+        coll["cs_map_map"] = "de_test"
+        bpy.context.scene.collection.children.link(coll)
+        try:
+            self.assertIn(("list", "CSMAP_UL_maps"), draw(ui.CSMAP_PT_library))
+            self.assertEqual(draw(ui.CSMAP_PT_import)[-1], ("operator", "cs_map.import_map"))
+            self.assertIn(("operator", "cs_map.fast_viewport"), draw(ui.CSMAP_PT_active))
+        finally:
+            bpy.data.collections.remove(coll)
+            state.maps.clear()
+            for name, map_id in saved:
+                item = state.maps.add()
+                item.name, item.map_id = name, map_id
+
+
 class TestRegionOnlyAuto(unittest.TestCase):
     def setUp(self):
         self.state = bpy.context.window_manager.cs_map

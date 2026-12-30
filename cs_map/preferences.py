@@ -14,7 +14,16 @@ stay declared there (hidden) and are moved into the settings once."""
 import bpy
 from bpy.props import BoolProperty, EnumProperty, PointerProperty, StringProperty
 
+from . import utils
+from .kit import buttons
 from .utils import ADDON_ID
+
+
+KIT = buttons.Kit(
+    prefix="cs_map", title="cs.map", package="cs_map",
+    version=buttons.manifest_version(utils.ADDON_DIR), addon_dir=utils.ADDON_DIR,
+    repo="ed3ntim/cs.map", asset="cs_map.zip", website="https://ed3n.gallery/apps/cs-map/",
+    user_path=utils.user_path, settings=utils.prefs)
 
 
 def install_location(context):
@@ -160,8 +169,11 @@ class CSMAP_AP_preferences(bpy.types.AddonPreferences):
 
     def draw(self, context):
         layout = self.layout
+        KIT.draw_update(layout)
+        layout.separator()
         draw_prefs(layout, self.settings)
         layout.separator()
+        KIT.draw_links(layout)
         row = layout.row()
         row.alert = True
         row.operator("cs_map.uninstall", icon="TRASH")
@@ -196,6 +208,7 @@ def register(host=None):
     global _standalone
     bpy.utils.register_class(CSMAP_PG_settings)
     _standalone = host is None
+    KIT.register(_standalone)
     if not _standalone:
         return
     bpy.utils.register_class(CSMAP_OT_uninstall)
@@ -207,6 +220,7 @@ def register(host=None):
 
 def unregister():
     global _standalone
+    KIT.unregister()
     if _standalone:
         bpy.utils.unregister_class(CSMAP_AP_preferences)
         bpy.utils.unregister_class(CSMAP_OT_uninstall)

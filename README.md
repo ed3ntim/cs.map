@@ -7,7 +7,7 @@ part of it. No other tools needed, no game files included.
 
 Page with the promo video: https://ed3n.gallery/apps/cs-map
 
-Status: 1.1.0. Tested with Blender 5.2 on all
+Tested with Blender 5.2 on all
 official maps of the current CS2 version.
 
 ![cs.map panel in the 3D Viewport sidebar](docs/ui.png)
@@ -79,14 +79,20 @@ Download `cs_map.zip` from the latest release. In Blender: Edit >
 Preferences > Get Extensions > Install from Disk, pick the zip. The panel
 is in the 3D Viewport sidebar (N) under **cs.map**.
 
+*Check for Update* in the preferences looks for a newer release on GitHub
+and installs it on click. With *Allow Online Access* (*Preferences >
+System*) the add-on checks once a day and shows a popup once per new
+version. The texture cache is kept.
+
 To remove the add-on: *Preferences > Add-ons > cs.map > Uninstall cs.map*
 (or Blender's own *⌄ > Uninstall* next to the extension). Maps already
 imported into your files and the texture cache stay as they are.
 
 ## Usage
 
-Pick a map, choose the options, press *Import Map*. The search field
-above the list filters by title or map id; *All / Official / Workshop*
+*Library* lists the maps, *Import* holds the options in foldable sections
+(Lighting, Textures, Weather, Extras, Region). Pick a map, choose the
+options, press *Import Map*. The search field above the list filters by title or map id; *All / Official / Workshop*
 narrows it to one source (shown when Workshop maps are subscribed).
 
 - *Lighting* replaces the scene world and sets view transform and
@@ -116,7 +122,7 @@ narrows it to one source (shown when Workshop maps are subscribed).
   import keeps props touching a box and the world geometry inside the
   boxes, plus the lights that reach them.
 
-After an import the panel shows *Fast Viewport* and the *Time of Day*
+After an import *Active Map* shows *Fast Viewport* and the *Time of Day*
 switch with its hour slider.
 
 Texture size limit, units and cache folder are in the add-on

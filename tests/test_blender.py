@@ -300,6 +300,11 @@ class TestWithGame(unittest.TestCase):
             self.assertAlmostEqual(agent[baked.AMBIENT[0]][0], 0.5)
             self.assertNotIn(baked.AMBIENT[0], mapped)
             self.assertEqual(baked.light_foreign(scene), 0)     # unmoved: nothing to do
+            tree = agent.material_slots[0].material.node_tree   # a patch goes on after the light
+            patch = tree.nodes.new("ShaderNodeRGB")
+            tree.links.new(patch.outputs[0], baked._principled(tree).inputs["Base Color"])
+            baked.light_foreign(scene)
+            self.assertEqual(tree.nodes[baked.BAKED_COLOR].inputs["A"].links[0].from_node, patch)
             agent.location.x = 0.8
             scene.view_layers[0].update()
             self.assertEqual(baked.light_foreign(scene), 1)
